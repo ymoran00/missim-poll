@@ -2,7 +2,7 @@ import { PageShell } from "@/components/PageShell";
 import { ResultsList } from "@/components/ResultsList";
 import { SurveyQuestion } from "@/components/SurveyQuestion";
 import { findBySlug, questions } from "@/config/questions";
-import { getEpoch, getVoteCounts } from "@/lib/ballot";
+import { getBallotToken, getVoteCounts } from "@/lib/ballot";
 import { getPresetPercents } from "@/lib/presets";
 import { scoreOptions } from "@/lib/scoring";
 
@@ -26,12 +26,12 @@ export default async function SlugPage({
   const question = questions[match.id];
 
   if (match.kind === "vote") {
-    const epoch = await getEpoch();
+    const ballotToken = await getBallotToken();
     return (
       <PageShell>
         <SurveyQuestion
           questionId={match.id}
-          epoch={epoch}
+          ballotToken={ballotToken}
           title={question.title}
           subtitle={question.subtitle}
           options={question.options.map((option) => ({
@@ -59,7 +59,7 @@ export default async function SlugPage({
 
   return (
     <PageShell>
-      <ResultsList title={question.resultsTitle} options={scored} />
+      <ResultsList title={question.resultsTitle} options={scored} votingOrder={optionIds} />
     </PageShell>
   );
 }

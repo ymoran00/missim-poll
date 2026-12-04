@@ -17,17 +17,21 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-function readVoted(questionId: QuestionId, epoch: number) {
+function readVoted(questionId: QuestionId, ballotToken: string) {
   try {
-    return localStorage.getItem(voteStorageKey(questionId)) === String(epoch);
+    return localStorage.getItem(voteStorageKey(questionId, ballotToken)) === "1";
   } catch {
     return false;
   }
 }
 
-function rememberVote(questionId: QuestionId, epoch: number) {
+function rememberVote(questionId: QuestionId, ballotToken: string) {
   try {
-    localStorage.setItem(voteStorageKey(questionId), String(epoch));
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key === `voted:${questionId}` || key?.startsWith(`voted:${questionId}:`)) localStorage.removeItem(key);
+    }
+    localStorage.setItem(voteStorageKey(questionId, ballotToken), "1");
   } catch {
     // The httpOnly cookie still blocks a second vote when storage is unavailable.
   }
@@ -36,20 +40,20 @@ function rememberVote(questionId: QuestionId, epoch: number) {
 
 export function SurveyQuestion({
   questionId,
-  epoch,
+  ballotToken,
   title,
   subtitle,
   options,
 }: {
   questionId: QuestionId;
-  epoch: number;
+  ballotToken: string;
   title: string;
   subtitle: string;
   options: Option[];
 }) {
   const alreadyVoted = useSyncExternalStore(
     subscribe,
-    () => readVoted(questionId, epoch),
+    () => readVoted(questionId, ballotToken),
     () => false,
   );
   const [sending, setSending] = useState(false);
@@ -67,7 +71,7 @@ export function SurveyQuestion({
       });
 
       if (response.ok || response.status === 409) {
-        rememberVote(questionId, epoch);
+        rememberVote(questionId, ballotToken);
         return;
       }
 

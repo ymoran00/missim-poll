@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isOptionId, isQuestionId } from "@/config/questions";
-import { getEpoch } from "@/lib/ballot";
-import { voteCookieName } from "@/lib/keys";
+import { castVote, getBallotToken } from "@/lib/ballot";
+import { voteCookieName, voteCookiePrefix } from "@/lib/keys";
 import { getRedis, redisUnavailable } from "@/lib/redis";
 
 const YEAR = 60 * 60 * 24 * 365;
@@ -21,22 +21,32 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "אפשרות לא מוכרת" }, { status: 400 });
   }
 
-  const redis = getRedis();
-  if (!redis) return redisUnavailable();
+  if (!getRedis()) return redisUnavailable();
 
-  const epoch = await getEpoch();
-  const existing = request.headers.get("cookie") ?? "";
-  const voted = readCookie(existing, voteCookieName(questionId));
-  if (voted === String(epoch)) {
-    return NextResponse.json({ ok: false, error: "כבר הצבעת" }, { status: 409 });
+  const cookieNames = readCookieNames(request.headers.get("cookie") ?? "");
+  let cookieName: string | null = null;
+
+  for (let attempt = 0; attempt < 2 && !cookieName; attempt++) {
+    const token = await getBallotToken();
+    const candidate = voteCookieName(questionId, token);
+    if (cookieNames.includes(candidate)) {
+      return NextResponse.json({ ok: false, error: "כבר הצבעת" }, { status: 409 });
+    }
+    if (await castVote(questionId, optionId, token)) cookieName = candidate;
   }
 
-  await redis.hincrby(`votes:${questionId}`, optionId, 1);
+  if (!cookieName) {
+    return NextResponse.json({ ok: false, error: "ההצבעה נכשלה, נסו שוב" }, { status: 503 });
+  }
 
   const response = NextResponse.json({ ok: true });
+  const prefix = voteCookiePrefix(questionId);
+  for (const stale of cookieNames) {
+    if (stale.startsWith(prefix) || stale === `voted_${questionId}`) response.cookies.delete(stale);
+  }
   response.cookies.set({
-    name: voteCookieName(questionId),
-    value: String(epoch),
+    name: cookieName,
+    value: "1",
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -46,10 +56,9 @@ export async function POST(request: Request) {
   return response;
 }
 
-function readCookie(header: string, name: string) {
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
-  }
-  return undefined;
+function readCookieNames(header: string) {
+  return header
+    .split(";")
+    .map((part) => part.trim().split("=")[0])
+    .filter(Boolean);
 }

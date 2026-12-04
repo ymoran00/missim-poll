@@ -10,7 +10,8 @@ Mobile Hebrew poll. Two surveys, two result pages, and a password-protected edit
 | Results, individuals | `/n4w8hj3c` |
 | Survey, companies | `/p9r5td2f` |
 | Results, companies | `/b3y6lc8a` |
-| Preset editor | `/tozaot` |
+| Organizer dashboard (live results) | `/dashboard` |
+| Preset editor | `/dashboard/settings` |
 
 `/` and any other path return 404. There is no navigation between pages.
 
@@ -37,9 +38,9 @@ npm run lint
 
 ## How the score works
 
-Each result is half the live votes and half the preset percentages saved on `/tozaot`. Until a preset is saved, that half is an even split (34 / 33 / 33). The page shows the three options ordered by the combined score. Displayed percentages are rounded so they add up to 100.
+Each result is half the live votes and half the preset percentages saved on `/dashboard/settings`. Until a preset is saved, that half is an even split (34 / 33 / 33). The page shows the three options ordered by the combined score. Displayed percentages are rounded so they add up to 100.
 
-A phone can vote once per survey. Reset on `/tozaot` deletes every vote and lets those phones vote again. It does not change the saved presets.
+A phone can vote once per survey. Reset on `/dashboard/settings` deletes every vote and lets those phones vote again. It does not change the saved presets.
 
 ## Publish on Vercel
 
@@ -47,7 +48,7 @@ A phone can vote once per survey. Reset on `/tozaot` deletes every vote and lets
 2. Import the repository at [vercel.com](https://vercel.com). Vercel detects Next.js.
 3. Add the Upstash Redis integration from the project's storage marketplace, in an EU region. That sets the two `UPSTASH_REDIS_REST_*` variables.
 4. Add `EDITOR_PASSWORD` in the project environment variables and redeploy.
-5. Open `/tozaot`, save the preset percentages, then press Reset before the real event so test votes are gone.
+5. Open `/dashboard/settings`, save the preset percentages, then press Reset before the real event so test votes are gone.
 
 The free Vercel Hobby plan is for personal, non-commercial use. A company or paid event needs Vercel Pro for the month it runs. Upstash's free tier covers a few thousand votes.
 
@@ -57,5 +58,5 @@ Drop `logo.svg`, `logo.png`, or `logo.webp` into `public/`. It shows at the top 
 
 Question text and the secret slugs live in `src/config/questions.ts`.
 
-To clear a saved preset from Redis and return that survey to the even split: `DEL preset:q1` or `DEL preset:q2`. Reset on `/tozaot` is the way to clear votes (`votes:q1`, `votes:q2`, and the ballot version).
+To clear a saved preset from Redis and return that survey to the even split: `DEL preset:q1` or `DEL preset:q2`. Reset on `/dashboard/settings` is the way to clear votes (`votes:q1`, `votes:q2`, and the ballot version).
 # missim-poll
