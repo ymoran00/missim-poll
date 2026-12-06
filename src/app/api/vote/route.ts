@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { isOptionId, isQuestionId } from "@/config/questions";
 import { castVote, getBallotToken } from "@/lib/ballot";
-import { voteCookieName, voteCookiePrefix } from "@/lib/keys";
 import { getRedis, redisUnavailable } from "@/lib/redis";
-
-const YEAR = 60 * 60 * 24 * 365;
+import { getVoterSecret, hashVisitorId, isVisitorId } from "@/lib/voter";
+import { isVotingOpen } from "@/lib/voting-gate";
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -16,49 +15,33 @@ export async function POST(request: Request) {
 
   const questionId = typeof body === "object" && body && "questionId" in body ? body.questionId : undefined;
   const optionId = typeof body === "object" && body && "optionId" in body ? body.optionId : undefined;
+  const visitorId = typeof body === "object" && body && "visitorId" in body ? body.visitorId : undefined;
 
   if (typeof questionId !== "string" || !isQuestionId(questionId) || typeof optionId !== "string" || !isOptionId(questionId, optionId)) {
     return NextResponse.json({ ok: false, error: "אפשרות לא מוכרת" }, { status: 400 });
   }
+  if (!isVisitorId(visitorId)) {
+    return NextResponse.json({ ok: false, error: "בקשה לא תקינה" }, { status: 400 });
+  }
 
   if (!getRedis()) return redisUnavailable();
 
-  const cookieNames = readCookieNames(request.headers.get("cookie") ?? "");
-  let cookieName: string | null = null;
-
-  for (let attempt = 0; attempt < 2 && !cookieName; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const token = await getBallotToken();
-    const candidate = voteCookieName(questionId, token);
-    if (cookieNames.includes(candidate)) {
+    if (!(await isVotingOpen(questionId))) return votingClosed();
+
+    const voterHash = hashVisitorId(visitorId, await getVoterSecret());
+    const result = await castVote(questionId, optionId, token, voterHash);
+    if (result === "closed") return votingClosed();
+    if (result === "duplicate") {
       return NextResponse.json({ ok: false, error: "כבר הצבעת" }, { status: 409 });
     }
-    if (await castVote(questionId, optionId, token)) cookieName = candidate;
+    if (result === "counted") return NextResponse.json({ ok: true });
   }
 
-  if (!cookieName) {
-    return NextResponse.json({ ok: false, error: "ההצבעה נכשלה, נסו שוב" }, { status: 503 });
-  }
-
-  const response = NextResponse.json({ ok: true });
-  const prefix = voteCookiePrefix(questionId);
-  for (const stale of cookieNames) {
-    if (stale.startsWith(prefix) || stale === `voted_${questionId}`) response.cookies.delete(stale);
-  }
-  response.cookies.set({
-    name: cookieName,
-    value: "1",
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: YEAR,
-  });
-  return response;
+  return NextResponse.json({ ok: false, error: "ההצבעה נכשלה, נסו שוב" }, { status: 503 });
 }
 
-function readCookieNames(header: string) {
-  return header
-    .split(";")
-    .map((part) => part.trim().split("=")[0])
-    .filter(Boolean);
+function votingClosed() {
+  return NextResponse.json({ ok: false, error: "ההצבעה נסגרה" }, { status: 403 });
 }

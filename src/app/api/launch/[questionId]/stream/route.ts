@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isQuestionId } from "@/config/questions";
 import { getTotalVotes } from "@/lib/ballot";
 import { requireEditor } from "@/lib/editor-guard";
+import { claimVotingViewer, isViewerId, touchVotingViewer } from "@/lib/voting-gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -45,6 +46,10 @@ export async function GET(
 
       request.signal.addEventListener("abort", finish, { once: true });
 
+      const viewerId = new URL(request.url).searchParams.get("viewer");
+      let generation: number | null = null;
+      let released = false;
+
       let previous: number | null = null;
       let pollsSincePing = 0;
       const started = Date.now();
@@ -53,6 +58,19 @@ export async function GET(
         if (Date.now() - started >= LIFETIME_MS) {
           finish();
           return;
+        }
+
+        if (!released && isViewerId(viewerId)) {
+          try {
+            if (generation === null) generation = await claimVotingViewer(questionId, viewerId);
+            if (generation !== null) {
+              const kept = await touchVotingViewer(questionId, viewerId, generation);
+              // A release bumps the generation; claiming again would reopen voting.
+              if (!kept) released = true;
+            }
+          } catch {
+            // The next poll retries. Voting stays open until the viewer TTL expires.
+          }
         }
 
         try {

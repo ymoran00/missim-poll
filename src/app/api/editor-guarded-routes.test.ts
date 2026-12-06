@@ -14,6 +14,7 @@ vi.mock("@/lib/ballot", () => ({
 vi.mock("@/lib/presets", () => ({ savePresets: mocks.savePresets }));
 
 const launchStream = await import("./launch/[questionId]/stream/route");
+const launchPresence = await import("./launch/[questionId]/presence/route");
 const editorStream = await import("./editor/stream/route");
 const reset = await import("./editor/reset/route");
 const presets = await import("./editor/presets/route");
@@ -28,6 +29,17 @@ describe("editor-only routes without a session", () => {
     const response = await launchStream.GET(new Request("http://localhost/api/launch/q1/stream"), {
       params: Promise.resolve({ questionId: "q1" }),
     });
+    expect(response.status).toBe(401);
+  });
+
+  it("refuses to close voting", async () => {
+    const response = await launchPresence.POST(
+      new Request("http://localhost/api/launch/q1/presence", {
+        method: "POST",
+        body: JSON.stringify({ viewerId: "a".repeat(32), active: false }),
+      }),
+      { params: Promise.resolve({ questionId: "q1" }) },
+    );
     expect(response.status).toBe(401);
   });
 
