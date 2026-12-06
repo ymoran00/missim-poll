@@ -3,7 +3,7 @@ import { getRedis } from "@/lib/redis";
 
 const SECRET_KEY = "voter:secret";
 
-// FingerprintJS visitor ids are 32 hex characters. The wider pattern still
+// Fingerprint visitor ids are 20 alphanumeric characters. The wider pattern still
 // rejects empty and oversized values without treating the id as a secret.
 export function isVisitorId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(value);
