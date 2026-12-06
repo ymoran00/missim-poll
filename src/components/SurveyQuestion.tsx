@@ -26,6 +26,27 @@ function readVoted(questionId: QuestionId, ballotToken: string) {
   }
 }
 
+const DEVICE_ID_KEY = "device-id";
+
+// Used when the Fingerprint agent cannot load, e.g. behind a DNS ad blocker.
+// Weaker than a fingerprint: clearing storage yields a new id.
+function deviceId() {
+  try {
+    const stored = localStorage.getItem(DEVICE_ID_KEY);
+    if (stored) return stored;
+  } catch {
+    // Without storage the id still lasts for this vote.
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const created = `d_${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  try {
+    localStorage.setItem(DEVICE_ID_KEY, created);
+  } catch {
+    // See above.
+  }
+  return created;
+}
+
 function rememberVote(questionId: QuestionId, ballotToken: string) {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -67,8 +88,8 @@ export function SurveyQuestion({
     setError("");
 
     try {
-      const { visitor_id: visitorId } = await getData();
-      if (!visitorId) throw new Error("missing visitor id");
+      const fpData = await getData().catch(() => null);
+      const visitorId = fpData?.visitor_id || deviceId();
       const response = await fetch("/api/vote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
