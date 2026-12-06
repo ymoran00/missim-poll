@@ -15,10 +15,12 @@ There is no navigation between the public pages. `/` and any unknown path render
 
 | Page | URL | Who |
 | --- | --- | --- |
-| Survey, individuals | `/k7m2xq9p` | Anyone, while voting is open |
-| Results, individuals | `/n4w8hj3c` | Anyone |
-| Survey, companies | `/p9r5td2f` | Anyone, while voting is open |
-| Results, companies | `/b3y6lc8a` | Anyone |
+| Survey, individuals | `/<q1 voteSlug>` | Anyone. Votes count only while voting is open |
+| Results, individuals | `/<q1 resultsSlug>` | Anyone |
+| Survey, companies | `/<q2 voteSlug>` | Anyone. Votes count only while voting is open |
+| Results, companies | `/<q2 resultsSlug>` | Anyone |
+
+The slugs are secret, so they are not listed here. Read them from `src/config/questions.ts`.
 | Organizer dashboard | `/dashboard` | Editor session |
 | Preset editor | `/dashboard/settings` | Editor session |
 | Projector menu | `/launchme` | Editor session |
@@ -125,7 +127,7 @@ Release a launch-screen viewer and close voting for that survey once no other vi
 1. Sign in on `/dashboard` (or `/launchme`) with `EDITOR_PASSWORD`.
 2. On `/dashboard/settings`, save preset percentages that sum to 100 for each survey.
 3. Press Reset so test votes are gone.
-4. Open `/launchme/launch/q1` or `q2` on the projector. Voting for that survey stays open only while this page is up. Share the QR code, which points at `/k7m2xq9p` or `/p9r5td2f`.
+4. Open `/launchme/launch/q1` or `q2` on the projector. Voting for that survey stays open only while this page is up. Share the QR code, which points at that survey’s vote slug.
 5. Watch totals on the launch screen or both surveys on `/dashboard`.
 6. Show results from the secret result URL or from `/launchme/results/q1` or `q2`.
 7. Leave the launch screen when voting should stop. A later vote gets `403`.

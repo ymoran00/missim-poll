@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { QuestionId } from "@/config/questions";
 
+function newViewerId() {
+  return crypto.randomUUID().replace(/-/g, "");
+}
+
 export function LiveCounter({
   initial,
   questionId,
@@ -11,7 +15,7 @@ export function LiveCounter({
   questionId: QuestionId;
 }) {
   const [count, setCount] = useState(initial);
-  const [viewerId] = useState(() => crypto.randomUUID().replace(/-/g, ""));
+  const [viewerId] = useState(newViewerId);
   const releaseTimer = useRef<{ questionId: QuestionId; timer: number } | null>(null);
 
   useEffect(() => {
@@ -21,7 +25,14 @@ export function LiveCounter({
       releaseTimer.current = null;
     }
 
-    const source = new EventSource(`/api/launch/${questionId}/stream?viewer=${viewerId}`);
+    let viewer = viewerId;
+    let source = connect();
+
+    function connect() {
+      const next = new EventSource(`/api/launch/${questionId}/stream?viewer=${viewer}`);
+      next.addEventListener("count", onCount);
+      return next;
+    }
 
     function onCount(event: MessageEvent<string>) {
       const next = Number(event.data);
@@ -29,7 +40,7 @@ export function LiveCounter({
     }
 
     function release() {
-      const body = JSON.stringify({ viewerId, active: false });
+      const body = JSON.stringify({ viewerId: viewer, active: false });
       const url = `/api/launch/${questionId}/presence`;
       try {
         if (navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))) return;
@@ -54,10 +65,22 @@ export function LiveCounter({
       release();
     }
 
-    source.addEventListener("count", onCount);
+    // A page restored from the back/forward cache does not rerun effects, and
+    // pagehide already released its viewer. A fresh id keeps a late release
+    // beacon from closing the new claim.
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      source.removeEventListener("count", onCount);
+      source.close();
+      viewer = newViewerId();
+      source = connect();
+    }
+
     window.addEventListener("pagehide", leaveNow);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       window.removeEventListener("pagehide", leaveNow);
+      window.removeEventListener("pageshow", onPageShow);
       source.removeEventListener("count", onCount);
       source.close();
       // Wait a turn so React's dev remount can cancel the release. Leaving the
