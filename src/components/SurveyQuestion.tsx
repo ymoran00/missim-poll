@@ -1,27 +1,9 @@
 "use client";
 
-import { useEffect, useSyncExternalStore, useState } from "react";
-import FingerprintJS from "@fingerprintjs/fingerprintjs";
+import { useSyncExternalStore, useState } from "react";
+import { useVisitorData } from "@fingerprint/react";
 import type { QuestionId } from "@/config/questions";
 import { voteStorageKey } from "@/lib/keys";
-
-let visitorIdPromise: Promise<string> | null = null;
-
-function loadVisitorId() {
-  if (!visitorIdPromise) {
-    visitorIdPromise = FingerprintJS.load()
-      .then((fp) => fp.get())
-      .then((result) => {
-        if (!result.visitorId) throw new Error("missing visitor id");
-        return result.visitorId;
-      })
-      .catch((error: unknown) => {
-        visitorIdPromise = null;
-        throw error;
-      });
-  }
-  return visitorIdPromise;
-}
 
 type Option = { id: string; label: string };
 
@@ -77,25 +59,30 @@ export function SurveyQuestion({
   );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    void loadVisitorId().catch(() => {});
-  }, []);
+  const [outcome, setOutcome] = useState<"" | "recorded" | "duplicate">("");
+  const { getData } = useVisitorData({ immediate: false });
 
   async function vote(optionId: string) {
     setSending(true);
     setError("");
 
     try {
-      const visitorId = await loadVisitorId();
+      const { visitor_id: visitorId } = await getData();
+      if (!visitorId) throw new Error("missing visitor id");
       const response = await fetch("/api/vote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ questionId, optionId, visitorId }),
       });
 
-      if (response.ok || response.status === 409) {
+      if (response.status === 409) {
+        setOutcome("duplicate");
+        return;
+      }
+
+      if (response.ok) {
         rememberVote(questionId, ballotToken);
+        setOutcome("recorded");
         return;
       }
 
@@ -115,9 +102,13 @@ export function SurveyQuestion({
         <p className="text-base text-muted">{subtitle}</p>
       </header>
 
-      {alreadyVoted ? (
+      {alreadyVoted || outcome === "recorded" ? (
         <p className="rounded-2xl bg-card px-4 py-8 text-center text-lg shadow-sm" role="status">
           תודה, ההצבעה נקלטה
+        </p>
+      ) : outcome === "duplicate" ? (
+        <p className="rounded-2xl bg-card px-4 py-8 text-center text-lg font-medium text-red-600 shadow-sm" role="alert">
+          הצבעה ממכשיר זה כבר נקלטה
         </p>
       ) : (
         <div className="flex flex-col gap-3">
@@ -132,6 +123,11 @@ export function SurveyQuestion({
               {option.label}
             </button>
           ))}
+          {sending ? (
+            <p className="text-center text-lg text-muted" role="status">
+              שולח...
+            </p>
+          ) : null}
           {error ? (
             <p className="text-center text-lg font-medium text-red-600" role="alert">
               {error}
