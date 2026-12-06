@@ -1,8 +1,27 @@
 "use client";
 
-import { useSyncExternalStore, useState } from "react";
+import { useEffect, useSyncExternalStore, useState } from "react";
+import FingerprintJS from "@fingerprintjs/fingerprintjs";
 import type { QuestionId } from "@/config/questions";
 import { voteStorageKey } from "@/lib/keys";
+
+let visitorIdPromise: Promise<string> | null = null;
+
+function loadVisitorId() {
+  if (!visitorIdPromise) {
+    visitorIdPromise = FingerprintJS.load()
+      .then((fp) => fp.get())
+      .then((result) => {
+        if (!result.visitorId) throw new Error("missing visitor id");
+        return result.visitorId;
+      })
+      .catch((error: unknown) => {
+        visitorIdPromise = null;
+        throw error;
+      });
+  }
+  return visitorIdPromise;
+}
 
 type Option = { id: string; label: string };
 
@@ -33,7 +52,7 @@ function rememberVote(questionId: QuestionId, ballotToken: string) {
     }
     localStorage.setItem(voteStorageKey(questionId, ballotToken), "1");
   } catch {
-    // The httpOnly cookie still blocks a second vote when storage is unavailable.
+    // Storage only hides the buttons. The server rejects the same fingerprint.
   }
   emit();
 }
@@ -59,15 +78,20 @@ export function SurveyQuestion({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    void loadVisitorId().catch(() => {});
+  }, []);
+
   async function vote(optionId: string) {
     setSending(true);
     setError("");
 
     try {
+      const visitorId = await loadVisitorId();
       const response = await fetch("/api/vote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId, optionId }),
+        body: JSON.stringify({ questionId, optionId, visitorId }),
       });
 
       if (response.ok || response.status === 409) {
@@ -109,7 +133,7 @@ export function SurveyQuestion({
             </button>
           ))}
           {error ? (
-            <p className="text-center text-sm text-red-700" role="alert">
+            <p className="text-center text-lg font-medium text-red-600" role="alert">
               {error}
             </p>
           ) : null}
