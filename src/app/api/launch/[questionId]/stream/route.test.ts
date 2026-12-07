@@ -36,14 +36,14 @@ describe("GET /api/launch/[questionId]/stream", () => {
     expect(response.status).toBe(200);
     const text = await readUntil(response, "event: round");
     expect(text).toContain("event: count\ndata: 4");
-    expect(text).toContain("event: round\ndata: 123");
+    expect(text).toMatch(/event: round\ndata: 123\|\d+/);
   });
 
   it("sends a zero deadline when another category is the running round", async () => {
     mocks.getRound.mockResolvedValue({ questionId: "q2", endsAt: 999 });
     const response = await openStream("q1");
     const text = await readUntil(response, "event: round");
-    expect(text).toContain("event: round\ndata: 0");
+    expect(text).toMatch(/event: round\ndata: 0\|\d+/);
   });
 });
 

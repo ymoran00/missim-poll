@@ -34,5 +34,10 @@ export async function POST(
 
   const state = action === "open" ? await openRound(questionId) : await extendRound(questionId);
   if (state.status === "ended") return NextResponse.json({ ok: true, status: "ended" });
-  return NextResponse.json({ ok: true, status: "running", endsAt: state.endsAt });
+  return NextResponse.json({
+    ok: true,
+    status: "running",
+    endsAt: state.endsAt,
+    serverNow: Date.now(),
+  });
 }

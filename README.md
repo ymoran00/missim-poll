@@ -138,13 +138,13 @@ Starts or extends the minute. Requires an editor session. `questionId` is `q1` o
 
 `extend` sets this category’s minute to 60 seconds from now. People who already voted stay voted.
 
-A running response is `{ "ok": true, "status": "running", "endsAt": 1730000000000 }`. `400` for a bad body, `503` when Redis is unset.
+A running response is `{ "ok": true, "status": "running", "endsAt": 1730000000000, "serverNow": 1729999940000 }`. The projector counts down `endsAt - serverNow`, so a laptop clock that is a few seconds off still starts at 1:00. `400` for a bad body, `503` when Redis is unset.
 
 ### `GET /api/launch/[questionId]/stream`
 
 Server-sent events for one launch screen. Requires an editor session. `questionId` is `q1` or `q2` (`404` otherwise).
 
-Emits `event: count` when the total number of votes changes. `data` is that integer. Emits `event: round` when this screen’s deadline changes. `data` is that `endsAt`, or `0` when this category is not the running minute. Same ping and ~280 second lifetime as the editor stream. Leaving the page does not close the minute.
+Emits `event: count` when the total number of votes changes. `data` is that integer. Emits `event: round` when this screen’s deadline changes. `data` is `endsAt|serverNow`, or `0|serverNow` when this category is not the running minute. Same ping and ~280 second lifetime as the editor stream. Leaving the page does not close the minute.
 
 ## How a round works
 

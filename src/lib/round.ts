@@ -1,7 +1,8 @@
 import { isQuestionId, questionIds, type QuestionId } from "@/config/questions";
+import { ROUND_MS } from "@/lib/countdown";
 import { getRedis } from "@/lib/redis";
 
-export const ROUND_MS = 60_000;
+export { ROUND_MS };
 export const ROUND_KEY = "voting:round";
 
 export type ActiveRound = {

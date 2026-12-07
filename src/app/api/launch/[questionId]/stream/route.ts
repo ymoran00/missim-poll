@@ -75,7 +75,7 @@ export async function GET(
           const endsAt = round?.questionId === questionId ? round.endsAt : 0;
           if (endsAt !== previousEnds) {
             previousEnds = endsAt;
-            send(`event: round\ndata: ${endsAt}\n\n`);
+            send(`event: round\ndata: ${endsAt}|${Date.now()}\n\n`);
             pollsSincePing = 0;
           }
         } catch {

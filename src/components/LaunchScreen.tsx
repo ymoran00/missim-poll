@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { QuestionId } from "@/config/questions";
+import { clientDeadline, parseRoundStamp, remainingSeconds } from "@/lib/countdown";
 
 export function LaunchScreen({
   initial,
@@ -12,12 +13,26 @@ export function LaunchScreen({
 }) {
   const [count, setCount] = useState(initial);
   const [phase, setPhase] = useState<"loading" | "running" | "ended">("loading");
-  const [endsAt, setEndsAt] = useState(0);
+  const [deadline, setDeadline] = useState(0);
   const [now, setNow] = useState(0);
+  const appliedEnds = useRef<number | null>(null);
   const [extending, setExtending] = useState(false);
   const [error, setError] = useState("");
 
+  const syncRound = useCallback((endsAt: number, serverNow: number) => {
+    if (appliedEnds.current === endsAt) return;
+    appliedEnds.current = endsAt;
+    const clientNow = Date.now();
+    const nextDeadline = clientDeadline(endsAt, serverNow, clientNow);
+    setDeadline(nextDeadline);
+    setNow(clientNow);
+    const running = nextDeadline > clientNow;
+    setPhase(running ? "running" : "ended");
+    if (running) setError("");
+  }, []);
+
   useEffect(() => {
+    appliedEnds.current = null;
     const state = { source: null as EventSource | null, cancelled: false };
 
     function onCount(event: MessageEvent<string>) {
@@ -26,11 +41,9 @@ export function LaunchScreen({
     }
 
     function onRound(event: MessageEvent<string>) {
-      const next = Number(event.data);
-      if (!Number.isFinite(next)) return;
-      setEndsAt(next);
-      setNow(Date.now());
-      setPhase(next > Date.now() ? "running" : "ended");
+      const stamp = parseRoundStamp(event.data, Date.now());
+      if (!stamp) return;
+      syncRound(stamp.endsAt, stamp.serverNow);
     }
 
     async function start() {
@@ -43,17 +56,19 @@ export function LaunchScreen({
         const payload = (await response.json().catch(() => null)) as {
           status?: string;
           endsAt?: number;
+          serverNow?: number;
           error?: string;
         } | null;
         if (state.cancelled) return;
-        setNow(Date.now());
-        if (response.ok && payload?.status === "running" && Number.isFinite(payload.endsAt)) {
-          setEndsAt(payload.endsAt ?? 0);
-          setPhase("running");
-          setError("");
+        if (
+          response.ok &&
+          payload?.status === "running" &&
+          Number.isFinite(payload.endsAt) &&
+          Number.isFinite(payload.serverNow)
+        ) {
+          syncRound(payload.endsAt ?? 0, payload.serverNow ?? 0);
         } else if (response.ok && payload?.status === "ended") {
-          setEndsAt(0);
-          setPhase("ended");
+          syncRound(0, Date.now());
         } else {
           setPhase("ended");
           setError(payload?.error ?? "ההצבעה נכשלה");
@@ -73,18 +88,23 @@ export function LaunchScreen({
     }
 
     const clock = window.setInterval(() => setNow(Date.now()), 250);
+    function onVisible() {
+      if (document.visibilityState === "visible") setNow(Date.now());
+    }
+    document.addEventListener("visibilitychange", onVisible);
     void start();
     return () => {
       state.cancelled = true;
       window.clearInterval(clock);
+      document.removeEventListener("visibilitychange", onVisible);
       state.source?.removeEventListener("count", onCount);
       state.source?.removeEventListener("round", onRound);
       state.source?.close();
     };
-  }, [questionId]);
+  }, [questionId, syncRound]);
 
-  const ended = phase === "ended" || (phase === "running" && now >= endsAt && now > 0);
-  const remainingSec = phase === "running" && !ended ? Math.max(0, Math.ceil((endsAt - now) / 1000)) : 0;
+  const ended = phase === "ended" || (phase === "running" && now >= deadline && now > 0);
+  const remainingSec = phase === "running" && !ended ? remainingSeconds(deadline, now) : 0;
 
   async function extend() {
     setExtending(true);
@@ -98,12 +118,16 @@ export function LaunchScreen({
       const payload = (await response.json().catch(() => null)) as {
         status?: string;
         endsAt?: number;
+        serverNow?: number;
         error?: string;
       } | null;
-      if (response.ok && payload?.status === "running" && Number.isFinite(payload.endsAt)) {
-        setEndsAt(payload.endsAt ?? 0);
-        setNow(Date.now());
-        setPhase("running");
+      if (
+        response.ok &&
+        payload?.status === "running" &&
+        Number.isFinite(payload.endsAt) &&
+        Number.isFinite(payload.serverNow)
+      ) {
+        syncRound(payload.endsAt ?? 0, payload.serverNow ?? 0);
         return;
       }
       setError(payload?.error ?? "ההצבעה נכשלה");

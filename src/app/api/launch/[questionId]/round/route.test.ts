@@ -43,7 +43,9 @@ describe("POST /api/launch/[questionId]/round", () => {
   it("starts a minute on the first open", async () => {
     const response = await call("q1", { action: "open" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ok: true, status: "running", endsAt: 60_000 });
+    const body = await response.json();
+    expect(body).toMatchObject({ ok: true, status: "running", endsAt: 60_000 });
+    expect(body.serverNow).toEqual(expect.any(Number));
     expect(mocks.openRound).toHaveBeenCalledWith("q1");
     expect(mocks.extendRound).not.toHaveBeenCalled();
   });
@@ -55,7 +57,9 @@ describe("POST /api/launch/[questionId]/round", () => {
 
   it("adds a minute only for the extend action", async () => {
     const response = await call("q2", { action: "extend" });
-    expect(await response.json()).toEqual({ ok: true, status: "running", endsAt: 120_000 });
+    const body = await response.json();
+    expect(body).toMatchObject({ ok: true, status: "running", endsAt: 120_000 });
+    expect(body.serverNow).toEqual(expect.any(Number));
     expect(mocks.extendRound).toHaveBeenCalledWith("q2");
   });
 
