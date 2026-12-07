@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { isQuestionId } from "@/config/questions";
 import { requireEditor } from "@/lib/editor-guard";
 import { getRedis, redisUnavailable } from "@/lib/redis";
-import { isViewerId, releaseVotingViewer } from "@/lib/voting-gate";
+import { extendRound, openRound } from "@/lib/round";
+
+export const dynamic = "force-dynamic";
 
 export async function POST(
   request: Request,
@@ -16,7 +18,6 @@ export async function POST(
   if (!isQuestionId(questionId)) {
     return NextResponse.json({ ok: false, error: "שאלה לא מוכרת" }, { status: 404 });
   }
-
   if (!getRedis()) return redisUnavailable();
 
   let body: unknown;
@@ -26,12 +27,12 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "בקשה לא תקינה" }, { status: 400 });
   }
 
-  const viewerId = typeof body === "object" && body && "viewerId" in body ? body.viewerId : undefined;
-  const active = typeof body === "object" && body && "active" in body ? body.active : undefined;
-  if (!isViewerId(viewerId) || active !== false) {
+  const action = typeof body === "object" && body && "action" in body ? body.action : undefined;
+  if (action !== "open" && action !== "extend") {
     return NextResponse.json({ ok: false, error: "בקשה לא תקינה" }, { status: 400 });
   }
 
-  await releaseVotingViewer(questionId, viewerId);
-  return NextResponse.json({ ok: true });
+  const state = action === "open" ? await openRound(questionId) : await extendRound(questionId);
+  if (state.status === "ended") return NextResponse.json({ ok: true, status: "ended" });
+  return NextResponse.json({ ok: true, status: "running", endsAt: state.endsAt });
 }

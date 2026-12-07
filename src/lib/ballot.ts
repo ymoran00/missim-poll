@@ -1,11 +1,9 @@
 import { questionIds, questions, type QuestionId } from "@/config/questions";
 import { getRedis } from "@/lib/redis";
-import { votingOpenKey } from "@/lib/voting-gate";
+import { ROUND_KEY, roundResetKeys } from "@/lib/round";
 
 const TOKEN_KEY = "ballot:token";
 const FALLBACK_TOKEN = "local";
-
-export { voteStorageKey } from "@/lib/keys";
 
 function randomToken() {
   // Letter prefix keeps Upstash from JSON-parsing an all-digit or "1e5…" token into a number.
@@ -34,19 +32,21 @@ export async function rotateBallotToken(): Promise<string> {
   await redis
     .multi()
     .set(TOKEN_KEY, next)
-    .del(...questionIds().flatMap((id) => [`votes:${id}`, `voters:${id}`]))
+    .del(...questionIds().flatMap((id) => [`votes:${id}`, `voters:${id}`]), ...roundResetKeys())
     .exec();
   return next;
 }
 
-// 1 counted, 0 the round token changed, -1 the launch screen is not open,
-// -2 this visitor hash already has a vote in the round.
-// The open check and the unique insert share this script, so a vote cannot
-// land twice or after the screen closes, including two requests at once.
+// 1 counted, 0 the round token changed, -1 this question is not the running minute,
+// -2 this personal id already has a vote in the round.
+// The deadline check and the unique insert share this script, so a vote cannot
+// land twice or after the minute ends, including two requests at once.
 const CAST_VOTE_SCRIPT = `
 if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
-redis.call("ZREMRANGEBYSCORE", KEYS[3], "-inf", ARGV[3])
-if redis.call("ZCARD", KEYS[3]) == 0 then return -1 end
+local round = redis.call("GET", KEYS[3])
+if not round then return -1 end
+local q, started, ends = string.match(round, "^([^|]+)|([^|]+)|([^|]+)$")
+if q ~= ARGV[5] or tonumber(ends) <= tonumber(ARGV[3]) then return -1 end
 if redis.call("HSETNX", KEYS[4], ARGV[4], ARGV[2]) == 0 then return -2 end
 redis.call("HINCRBY", KEYS[2], ARGV[2], 1)
 return 1
@@ -63,8 +63,8 @@ export async function castVote(
 
   const counted = await redis.eval<string[], number>(
     CAST_VOTE_SCRIPT,
-    [TOKEN_KEY, `votes:${questionId}`, votingOpenKey(questionId), `voters:${questionId}`],
-    [token, optionId, String(Date.now()), voterHash],
+    [TOKEN_KEY, `votes:${questionId}`, ROUND_KEY, `voters:${questionId}`],
+    [token, optionId, String(Date.now()), voterHash, questionId],
   );
   if (Number(counted) === 1) return "counted";
   if (Number(counted) === -1) return "closed";
@@ -88,6 +88,13 @@ export async function getVoteCounts(
     counts[id] = Number.isFinite(count) && count > 0 ? count : 0;
   }
   return counts;
+}
+
+export async function hasVoted(questionId: QuestionId, voterHash: string): Promise<boolean> {
+  const redis = getRedis();
+  if (!redis) return false;
+  const value = await redis.hget<string>(`voters:${questionId}`, voterHash);
+  return value != null && value !== "";
 }
 
 export async function getTotalVotes(questionId: QuestionId): Promise<number> {

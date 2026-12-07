@@ -1,6 +1,5 @@
 export const questions = {
   q1: {
-    voteSlug: "k7m2xq9p",
     resultsSlug: "n4w8hj3c",
     title: "הצבעה בקטגוריית יחידים",
     subtitle: "מועמדים:",
@@ -12,7 +11,6 @@ export const questions = {
     ],
   },
   q2: {
-    voteSlug: "p9r5td2f",
     resultsSlug: "b3y6lc8a",
     title: "הצבעה בקטגוריית חברות",
     subtitle: "מועמדים:",
@@ -52,12 +50,9 @@ export function isOptionId(questionId: QuestionId, optionId: string): boolean {
   return questions[questionId].options.some((option) => option.id === optionId);
 }
 
-export function findBySlug(
-  slug: string,
-): { id: QuestionId; kind: "vote" | "results" } | null {
+export function findBySlug(slug: string): QuestionId | null {
   for (const id of questionIds()) {
-    if (questions[id].voteSlug === slug) return { id, kind: "vote" };
-    if (questions[id].resultsSlug === slug) return { id, kind: "results" };
+    if (questions[id].resultsSlug === slug) return id;
   }
   return null;
 }

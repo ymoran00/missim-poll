@@ -2,31 +2,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireEditor: vi.fn(async () => true),
-  getTotalVotes: vi.fn(async () => 0),
-  claimVotingViewer: vi.fn(async () => 1),
-  touchVotingViewer: vi.fn(async () => true),
+  getTotalVotes: vi.fn(async () => 4),
+  getRound: vi.fn(async () => ({ questionId: "q1" as const, endsAt: 123 })),
 }));
 
 vi.mock("@/lib/editor-guard", () => ({ requireEditor: mocks.requireEditor }));
 vi.mock("@/lib/ballot", () => ({ getTotalVotes: mocks.getTotalVotes }));
-vi.mock("@/lib/voting-gate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/voting-gate")>()),
-  claimVotingViewer: mocks.claimVotingViewer,
-  touchVotingViewer: mocks.touchVotingViewer,
-}));
+vi.mock("@/lib/round", () => ({ getRound: mocks.getRound }));
 
 const { GET } = await import("./route");
 
-const viewerId = "cd".repeat(16);
 const controllers: AbortController[] = [];
 
-function openStream(viewer?: string) {
+function openStream(questionId = "q1") {
   const controller = new AbortController();
   controllers.push(controller);
-  const url = new URL("http://localhost/api/launch/q1/stream");
-  if (viewer) url.searchParams.set("viewer", viewer);
-  return GET(new Request(url, { signal: controller.signal }), {
-    params: Promise.resolve({ questionId: "q1" }),
+  return GET(new Request(`http://localhost/api/launch/${questionId}/stream`, { signal: controller.signal }), {
+    params: Promise.resolve({ questionId }),
   });
 }
 
@@ -38,20 +30,32 @@ afterEach(async () => {
 });
 
 describe("GET /api/launch/[questionId]/stream", () => {
-  it("refreshes voting while the launch page is connected", async () => {
-    const response = await openStream(viewerId);
-    expect(response.status).toBe(200);
-    await vi.waitFor(() => {
-      expect(mocks.claimVotingViewer).toHaveBeenCalledWith("q1", viewerId);
-      expect(mocks.touchVotingViewer).toHaveBeenCalledWith("q1", viewerId, 1);
-    });
-  });
-
-  it("does not open voting when the viewer id is missing", async () => {
+  it("sends the vote total and this screen's deadline", async () => {
     const response = await openStream();
     expect(response.status).toBe(200);
-    await vi.waitFor(() => expect(mocks.getTotalVotes).toHaveBeenCalled());
-    expect(mocks.claimVotingViewer).not.toHaveBeenCalled();
-    expect(mocks.touchVotingViewer).not.toHaveBeenCalled();
+    const text = await readUntil(response, "event: round");
+    expect(text).toContain("event: count\ndata: 4");
+    expect(text).toContain("event: round\ndata: 123");
+  });
+
+  it("sends a zero deadline when another category is the running round", async () => {
+    mocks.getRound.mockResolvedValue({ questionId: "q2", endsAt: 999 });
+    const response = await openStream("q1");
+    const text = await readUntil(response, "event: round");
+    expect(text).toContain("event: round\ndata: 0");
   });
 });
+
+async function readUntil(response: Response, marker: string) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("missing body");
+  const decoder = new TextDecoder();
+  let text = "";
+  const started = Date.now();
+  while (!text.includes(marker) && Date.now() - started < 3000) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value);
+  }
+  return text;
+}

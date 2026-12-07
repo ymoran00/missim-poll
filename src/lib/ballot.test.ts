@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QuestionId } from "@/config/questions";
-import { votingOpenKey } from "@/lib/voting-gate";
 
 const fake = vi.hoisted(() => {
   const strings = new Map<string, string>();
   const hashes = new Map<string, Record<string, number | string>>();
-  const zsets = new Map<string, Map<string, number>>();
 
   const redis = {
     get: vi.fn(async (key: string) => strings.get(key) ?? null),
@@ -26,6 +24,7 @@ const fake = vi.hoisted(() => {
       hashes.set(key, hash);
     },
     hgetall: async (key: string) => hashes.get(key) ?? null,
+    hget: async (key: string, field: string) => hashes.get(key)?.[field] ?? null,
     multi() {
       const ops: Array<() => Promise<unknown>> = [];
       const tx = {
@@ -38,18 +37,15 @@ const fake = vi.hoisted(() => {
       };
       return tx;
     },
-    // Mirrors CAST_VOTE_SCRIPT: matching round, open screen, then one row per voter hash.
+    // Mirrors CAST_VOTE_SCRIPT: matching ballot token, running minute, then one row per voter hash.
     // The hash insert finishes before the first await so overlapping calls cannot both win.
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
       if (strings.get(keys[0]) !== args[0]) return 0;
       const now = Number(args[2]);
-      const open = zsets.get(keys[2]);
-      if (open) {
-        for (const [member, score] of open) {
-          if (score <= now) open.delete(member);
-        }
-      }
-      if (!open || open.size === 0) return -1;
+      const round = strings.get(keys[2]);
+      if (!round) return -1;
+      const [questionId, , ends] = round.split("|");
+      if (questionId !== args[4] || Number(ends) <= now) return -1;
       const voters = hashes.get(keys[3]) ?? {};
       if (Object.prototype.hasOwnProperty.call(voters, args[3])) return -2;
       voters[args[3]] = args[1];
@@ -59,25 +55,22 @@ const fake = vi.hoisted(() => {
     }),
   };
 
-  return { redis, strings, hashes, zsets };
+  return { redis, strings, hashes };
 });
 
 vi.mock("@/lib/redis", () => ({ getRedis: () => fake.redis }));
 
-const { castVote, getBallotToken, getTotalVotes, getVoteCounts, rotateBallotToken } = await import(
+const { castVote, getBallotToken, getTotalVotes, getVoteCounts, hasVoted, rotateBallotToken } = await import(
   "./ballot"
 );
 
-function openVoting(questionId: QuestionId) {
-  const members = fake.zsets.get(votingOpenKey(questionId)) ?? new Map<string, number>();
-  members.set("screen", Date.now() + 60_000);
-  fake.zsets.set(votingOpenKey(questionId), members);
+function openVoting(questionId: QuestionId, endsAt = Date.now() + 60_000) {
+  fake.strings.set("voting:round", `${questionId}|${Date.now()}|${endsAt}`);
 }
 
 beforeEach(() => {
   fake.strings.clear();
   fake.hashes.clear();
-  fake.zsets.clear();
   vi.clearAllMocks();
 });
 
@@ -105,14 +98,15 @@ describe("getBallotToken", () => {
 });
 
 describe("castVote", () => {
-  it("counts a first vote cast with the current token while the launch screen is open", async () => {
+  it("counts a first vote cast with the current token while the minute is running", async () => {
     openVoting("q1");
     const token = await getBallotToken();
     expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("counted");
     expect(await getVoteCounts("q1", ["ashdod", "jerusalem"])).toEqual({ ashdod: 1, jerusalem: 0 });
+    expect(await hasVoted("q1", "hash-a")).toBe(true);
   });
 
-  it("rejects a second vote with the same fingerprint, including an incognito-like retry", async () => {
+  it("rejects a second vote with the same personal id", async () => {
     openVoting("q1");
     const token = await getBallotToken();
     expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("counted");
@@ -120,7 +114,7 @@ describe("castVote", () => {
     expect(await getVoteCounts("q1", ["ashdod", "jerusalem"])).toEqual({ ashdod: 1, jerusalem: 0 });
   });
 
-  it("lets two different fingerprints vote on the same poll", async () => {
+  it("lets two different personal ids vote on the same poll", async () => {
     openVoting("q1");
     const token = await getBallotToken();
     expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("counted");
@@ -128,7 +122,7 @@ describe("castVote", () => {
     expect(await getVoteCounts("q1", ["ashdod", "jerusalem"])).toEqual({ ashdod: 1, jerusalem: 1 });
   });
 
-  it("accepts only one of two simultaneous votes with the same fingerprint", async () => {
+  it("accepts only one of two simultaneous votes with the same personal id", async () => {
     openVoting("q1");
     const token = await getBallotToken();
     const [first, second] = await Promise.all([
@@ -140,23 +134,29 @@ describe("castVote", () => {
     expect(await getTotalVotes("q1")).toBe(1);
   });
 
-  it("drops a vote before the window opens and does not record the voter", async () => {
+  it("drops a vote before the minute starts and does not record the voter", async () => {
     const token = await getBallotToken();
     expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("closed");
     expect(await getTotalVotes("q1")).toBe(0);
+    expect(await hasVoted("q1", "hash-a")).toBe(false);
 
     openVoting("q1");
     expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("counted");
   });
 
-  it("drops a vote after the server-side window has closed", async () => {
-    openVoting("q1");
+  it("drops a vote for a category that is not the running round", async () => {
+    openVoting("q2");
     const token = await getBallotToken();
-    expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("counted");
-    fake.zsets.set(votingOpenKey("q1"), new Map([["screen", Date.now() - 1]]));
+    expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("closed");
+    expect(await getTotalVotes("q1")).toBe(0);
+  });
 
-    expect(await castVote("q1", "jerusalem", token, "hash-b")).toBe("closed");
-    expect(await getTotalVotes("q1")).toBe(1);
+  it("drops a vote after the server-side minute has closed", async () => {
+    openVoting("q1", Date.now() - 1);
+    const token = await getBallotToken();
+    expect(await castVote("q1", "ashdod", token, "hash-a")).toBe("closed");
+    expect(await getTotalVotes("q1")).toBe(0);
+    expect(await hasVoted("q1", "hash-a")).toBe(false);
   });
 
   it("drops a vote whose token was rotated away mid-request", async () => {
@@ -169,11 +169,15 @@ describe("castVote", () => {
 });
 
 describe("rotateBallotToken", () => {
-  it("clears every question's votes and issues a new token", async () => {
+  it("clears votes, the minute, and the old viewer keys, then issues a new token", async () => {
     openVoting("q1");
-    openVoting("q2");
+    fake.strings.set("voting:opened:q1", "1");
+    fake.strings.set("voting:opened:q2", "1");
+    fake.strings.set("voting:open:q1", "leftover");
+    fake.strings.set("voting:viewer:q2", "leftover");
     const before = await getBallotToken();
     await castVote("q1", "ashdod", before, "hash-a");
+    openVoting("q2");
     await castVote("q2", "ta_center", before, "hash-a");
 
     const after = await rotateBallotToken();
@@ -184,7 +188,14 @@ describe("rotateBallotToken", () => {
     expect(await getTotalVotes("q2")).toBe(0);
     expect(fake.hashes.has("voters:q1")).toBe(false);
     expect(fake.hashes.has("voters:q2")).toBe(false);
+    expect(fake.strings.has("voting:round")).toBe(false);
+    expect(fake.strings.has("voting:opened:q1")).toBe(false);
+    expect(fake.strings.has("voting:opened:q2")).toBe(false);
+    expect(fake.strings.has("voting:open:q1")).toBe(false);
+    expect(fake.strings.has("voting:viewer:q2")).toBe(false);
 
+    expect(await castVote("q1", "jerusalem", after, "hash-a")).toBe("closed");
+    openVoting("q1");
     expect(await castVote("q1", "jerusalem", after, "hash-a")).toBe("counted");
   });
 });

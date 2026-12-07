@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { PersonalLinks } from "@/components/PersonalLinks";
 import type { PublicQuestion } from "@/config/questions";
 import type { ResultsSnapshot } from "@/lib/results";
 
@@ -62,6 +63,8 @@ export function OrganizerDashboard({
           </section>
         );
       })}
+
+      <PersonalLinks />
 
       <Link
         href="/dashboard/settings"

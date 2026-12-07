@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isQuestionId } from "@/config/questions";
 import { getTotalVotes } from "@/lib/ballot";
 import { requireEditor } from "@/lib/editor-guard";
-import { claimVotingViewer, isViewerId, touchVotingViewer } from "@/lib/voting-gate";
+import { getRound } from "@/lib/round";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -46,11 +46,8 @@ export async function GET(
 
       request.signal.addEventListener("abort", finish, { once: true });
 
-      const viewerId = new URL(request.url).searchParams.get("viewer");
-      let generation: number | null = null;
-      let released = false;
-
-      let previous: number | null = null;
+      let previousCount: number | null = null;
+      let previousEnds: number | null = null;
       let pollsSincePing = 0;
       const started = Date.now();
 
@@ -60,27 +57,26 @@ export async function GET(
           return;
         }
 
-        if (!released && isViewerId(viewerId)) {
-          try {
-            if (generation === null) generation = await claimVotingViewer(questionId, viewerId);
-            if (generation !== null) {
-              const kept = await touchVotingViewer(questionId, viewerId, generation);
-              // A release bumps the generation; claiming again would reopen voting.
-              if (!kept) released = true;
-            }
-          } catch {
-            // The next poll retries. Voting stays open until the viewer TTL expires.
-          }
-        }
-
         try {
           const total = await getTotalVotes(questionId);
-          if (total !== previous) {
-            previous = total;
+          if (total !== previousCount) {
+            previousCount = total;
             send(`event: count\ndata: ${total}\n\n`);
             pollsSincePing = 0;
           } else {
             pollsSincePing += 1;
+          }
+        } catch {
+          pollsSincePing += 1;
+        }
+
+        try {
+          const round = await getRound();
+          const endsAt = round?.questionId === questionId ? round.endsAt : 0;
+          if (endsAt !== previousEnds) {
+            previousEnds = endsAt;
+            send(`event: round\ndata: ${endsAt}\n\n`);
+            pollsSincePing = 0;
           }
         } catch {
           pollsSincePing += 1;

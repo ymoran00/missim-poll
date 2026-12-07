@@ -3,13 +3,7 @@ import { getRedis } from "@/lib/redis";
 
 const SECRET_KEY = "voter:secret";
 
-// Fingerprint visitor ids are 20 alphanumeric characters. The wider pattern still
-// rejects empty and oversized values without treating the id as a secret.
-export function isVisitorId(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(value);
-}
-
-/** HMAC-SHA256. The raw visitor id is never stored or sent back to the browser. */
+/** HMAC-SHA256. The raw personal id is never stored or sent back to the browser. */
 export function hashVisitorId(visitorId: string, secret: string): string {
   return createHmac("sha256", secret).update(visitorId).digest("hex");
 }

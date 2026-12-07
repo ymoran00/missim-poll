@@ -15,7 +15,7 @@ const fake = vi.hoisted(() => {
 
 vi.mock("@/lib/redis", () => ({ getRedis: () => fake.redis }));
 
-const { getVoterSecret, hashVisitorId, isVisitorId } = await import("./voter");
+const { getVoterSecret, hashVisitorId } = await import("./voter");
 
 const originalSecret = process.env.VOTER_HASH_SECRET;
 
@@ -28,17 +28,6 @@ beforeEach(() => {
 afterEach(() => {
   if (originalSecret === undefined) delete process.env.VOTER_HASH_SECRET;
   else process.env.VOTER_HASH_SECRET = originalSecret;
-});
-
-describe("isVisitorId", () => {
-  it("accepts a fingerprint-sized id and rejects missing or noisy values", () => {
-    expect(isVisitorId("a".repeat(32))).toBe(true);
-    expect(isVisitorId("visitor-aaa")).toBe(true);
-    expect(isVisitorId("short")).toBe(false);
-    expect(isVisitorId("has space")).toBe(false);
-    expect(isVisitorId(`${"a".repeat(129)}`)).toBe(false);
-    expect(isVisitorId(undefined)).toBe(false);
-  });
 });
 
 describe("hashVisitorId", () => {

@@ -14,7 +14,9 @@ vi.mock("@/lib/ballot", () => ({
 vi.mock("@/lib/presets", () => ({ savePresets: mocks.savePresets }));
 
 const launchStream = await import("./launch/[questionId]/stream/route");
-const launchPresence = await import("./launch/[questionId]/presence/route");
+const launchRound = await import("./launch/[questionId]/round/route");
+const personalLinks = await import("./editor/personal-links/route");
+const printSheet = await import("./print/route");
 const editorStream = await import("./editor/stream/route");
 const reset = await import("./editor/reset/route");
 const presets = await import("./editor/presets/route");
@@ -32,13 +34,33 @@ describe("editor-only routes without a session", () => {
     expect(response.status).toBe(401);
   });
 
-  it("refuses to close voting", async () => {
-    const response = await launchPresence.POST(
-      new Request("http://localhost/api/launch/q1/presence", {
+  it("refuses to open or extend a minute", async () => {
+    const response = await launchRound.POST(
+      new Request("http://localhost/api/launch/q1/round", {
         method: "POST",
-        body: JSON.stringify({ viewerId: "a".repeat(32), active: false }),
+        body: JSON.stringify({ action: "open" }),
       }),
       { params: Promise.resolve({ questionId: "q1" }) },
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it("refuses to mint personal links", async () => {
+    const response = await personalLinks.POST(
+      new Request("http://localhost/api/editor/personal-links", {
+        method: "POST",
+        body: JSON.stringify({ count: 1 }),
+      }),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it("refuses to print personal QR sheets", async () => {
+    const response = await printSheet.POST(
+      new Request("http://localhost/api/print", {
+        method: "POST",
+        body: JSON.stringify({ count: 1, perPage: 1 }),
+      }),
     );
     expect(response.status).toBe(401);
   });
