@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ActiveRound } from "@/lib/round";
 
 const mocks = vi.hoisted(() => ({
   requireEditor: vi.fn(async () => true),
   getTotalVotes: vi.fn(async () => 4),
-  getRound: vi.fn(async () => ({ questionId: "q1" as const, endsAt: 123 })),
+  getRound: vi.fn(async (): Promise<ActiveRound | null> => ({ questionId: "q1", endsAt: 123 })),
 }));
 
 vi.mock("@/lib/editor-guard", () => ({ requireEditor: mocks.requireEditor }));

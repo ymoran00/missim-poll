@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isAuthenticPersonalId } from "@/lib/personal-id";
+import type { QrPerPage } from "@/lib/qr-grid";
 
 const SECRET = "test-voter-secret";
 
 const mocks = vi.hoisted(() => ({
   requireEditor: vi.fn(async () => true),
   getRedis: vi.fn<() => object | null>(() => ({})),
-  buildQrPdf: vi.fn(async () => new Uint8Array([0x25, 0x50, 0x44, 0x46])),
+  buildQrPdf: vi.fn(async (_urls: string[], _perPage: QrPerPage) => new Uint8Array([0x25, 0x50, 0x44, 0x46])),
 }));
 
 vi.mock("next/headers", () => ({
@@ -46,7 +47,7 @@ describe("POST /api/print", () => {
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("content-disposition")).toContain("qrs.pdf");
 
-    const [urls, perPage] = mocks.buildQrPdf.mock.calls[0] as [string[], number];
+    const [urls, perPage] = mocks.buildQrPdf.mock.calls[0];
     expect(perPage).toBe(8);
     expect(urls).toHaveLength(200);
     expect(new Set(urls).size).toBe(200);

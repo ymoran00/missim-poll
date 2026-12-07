@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoundState } from "@/lib/round";
 
 const mocks = vi.hoisted(() => ({
   requireEditor: vi.fn(async () => true),
   getRedis: vi.fn<() => object | null>(() => ({})),
-  openRound: vi.fn(async () => ({ status: "running" as const, endsAt: 60_000 })),
-  extendRound: vi.fn(async () => ({ status: "running" as const, endsAt: 120_000 })),
+  openRound: vi.fn(async (): Promise<RoundState> => ({ status: "running", endsAt: 60_000 })),
+  extendRound: vi.fn(async (): Promise<RoundState> => ({ status: "running", endsAt: 120_000 })),
 }));
 
 vi.mock("@/lib/editor-guard", () => ({ requireEditor: mocks.requireEditor }));
